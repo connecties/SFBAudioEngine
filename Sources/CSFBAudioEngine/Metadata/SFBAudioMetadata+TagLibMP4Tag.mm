@@ -95,43 +95,50 @@ using cg_image_source_unique_ptr = std::unique_ptr<CGImageSource, cf_type_ref_de
 	}
 
 	// MusicBrainz
-	if(tag->contains("---:com.apple.iTunes:MusicBrainz Album Id"))
-		self.musicBrainzReleaseID = [NSString stringWithUTF8String:tag->item("---:com.apple.iTunes:MusicBrainz Album Id").toStringList().toString().toCString(true)];
+	if(tag->contains("----:com.apple.iTunes:MusicBrainz Album Id"))
+		self.musicBrainzReleaseID = [NSString stringWithUTF8String:tag->item("----:com.apple.iTunes:MusicBrainz Album Id").toStringList().toString().toCString(true)];
 
-	if(tag->contains("---:com.apple.iTunes:MusicBrainz Track Id"))
-		self.musicBrainzRecordingID = [NSString stringWithUTF8String:tag->item("---:com.apple.iTunes:MusicBrainz Track Id").toStringList().toString().toCString(true)];
+	if(tag->contains("----:com.apple.iTunes:MusicBrainz Track Id"))
+		self.musicBrainzRecordingID = [NSString stringWithUTF8String:tag->item("----:com.apple.iTunes:MusicBrainz Track Id").toStringList().toString().toCString(true)];
+
+	// Original release year (freeform atom), exposed as additionalMetadata["ORIGINALYEAR"]
+	if(tag->contains("----:com.apple.iTunes:ORIGINALYEAR")) {
+		NSMutableDictionary *additional = [NSMutableDictionary dictionaryWithDictionary:self.additionalMetadata ?: @{}];
+		additional[@"ORIGINALYEAR"] = [NSString stringWithUTF8String:tag->item("----:com.apple.iTunes:ORIGINALYEAR").toStringList().toString().toCString(true)];
+		self.additionalMetadata = additional;
+	}
 
 	// ReplayGain
-	if(tag->contains("---:com.apple.iTunes:replaygain_reference_loudness")) {
-		auto s = tag->item("---:com.apple.iTunes:replaygain_reference_loudness").toStringList().toString();
+	if(tag->contains("----:com.apple.iTunes:replaygain_reference_loudness")) {
+		auto s = tag->item("----:com.apple.iTunes:replaygain_reference_loudness").toStringList().toString();
 		float f;
 		if(std::sscanf(s.toCString(), "%f", &f) == 1)
 			self.replayGainReferenceLoudness = @(f);
 	}
 
-	if(tag->contains("---:com.apple.iTunes:replaygain_track_gain")) {
-		auto s = tag->item("---:com.apple.iTunes:replaygain_track_gain").toStringList().toString();
+	if(tag->contains("----:com.apple.iTunes:replaygain_track_gain")) {
+		auto s = tag->item("----:com.apple.iTunes:replaygain_track_gain").toStringList().toString();
 		float f;
 		if(std::sscanf(s.toCString(), "%f", &f) == 1)
 			self.replayGainTrackGain = @(f);
 	}
 
-	if(tag->contains("---:com.apple.iTunes:replaygain_track_peak")) {
-		auto s = tag->item("---:com.apple.iTunes:replaygain_track_peak").toStringList().toString();
+	if(tag->contains("----:com.apple.iTunes:replaygain_track_peak")) {
+		auto s = tag->item("----:com.apple.iTunes:replaygain_track_peak").toStringList().toString();
 		float f;
 		if(std::sscanf(s.toCString(), "%f", &f) == 1)
 			self.replayGainTrackPeak = @(f);
 	}
 
-	if(tag->contains("---:com.apple.iTunes:replaygain_album_gain")) {
-		auto s = tag->item("---:com.apple.iTunes:replaygain_album_gain").toStringList().toString();
+	if(tag->contains("----:com.apple.iTunes:replaygain_album_gain")) {
+		auto s = tag->item("----:com.apple.iTunes:replaygain_album_gain").toStringList().toString();
 		float f;
 		if(std::sscanf(s.toCString(), "%f", &f) == 1)
 			self.replayGainAlbumGain = @(f);
 	}
 
-	if(tag->contains("---:com.apple.iTunes:replaygain_album_peak")) {
-		auto s = tag->item("---:com.apple.iTunes:replaygain_album_peak").toStringList().toString();
+	if(tag->contains("----:com.apple.iTunes:replaygain_album_peak")) {
+		auto s = tag->item("----:com.apple.iTunes:replaygain_album_peak").toStringList().toString();
 		float f;
 		if(std::sscanf(s.toCString(), "%f", &f) == 1)
 			self.replayGainAlbumPeak = @(f);
@@ -171,11 +178,12 @@ void SetMP4ItemIntPair(TagLib::MP4::Tag *tag, const char *key, NSNumber *valueOn
 	assert(nullptr != tag);
 	assert(nullptr != key);
 
-	// Remove the existing item with this name
-	tag->removeItem(key);
-
-	if(valueOne || valueTwo)
+	// Only remove and re-write when at least one value is provided.
+	// Removing without re-adding would silently destroy existing trkn/disk atoms.
+	if(valueOne || valueTwo) {
+		tag->removeItem(key);
 		tag->setItem(key, TagLib::MP4::Item(valueOne.intValue, valueTwo.intValue));
+	}
 }
 
 void SetMP4ItemBoolean(TagLib::MP4::Tag *tag, const char *key, NSNumber *value)
@@ -206,7 +214,7 @@ void sfb::setMP4TagFromMetadata(SFBAudioMetadata *metadata, TagLib::MP4::Tag *ta
 
 	SetMP4Item(tag, "\251nam", metadata.title);
 	SetMP4Item(tag, "\251ART", metadata.artist);
-	SetMP4Item(tag, "\251ALB", metadata.albumTitle);
+	SetMP4Item(tag, "\251alb", metadata.albumTitle);
 	SetMP4Item(tag, "aART", metadata.albumArtist);
 	SetMP4Item(tag, "\251gen", metadata.genre);
 	SetMP4Item(tag, "\251wrt", metadata.composer);
@@ -232,15 +240,19 @@ void sfb::setMP4TagFromMetadata(SFBAudioMetadata *metadata, TagLib::MP4::Tag *ta
 	SetMP4Item(tag, "\251grp", metadata.grouping);
 
 	// MusicBrainz
-	SetMP4Item(tag, "---:com.apple.iTunes:MusicBrainz Album Id", metadata.musicBrainzReleaseID);
-	SetMP4Item(tag, "---:com.apple.iTunes:MusicBrainz Track Id", metadata.musicBrainzRecordingID);
+	SetMP4Item(tag, "----:com.apple.iTunes:MusicBrainz Album Id", metadata.musicBrainzReleaseID);
+	SetMP4Item(tag, "----:com.apple.iTunes:MusicBrainz Track Id", metadata.musicBrainzRecordingID);
+
+	// Original release year: only written when additionalMetadata["ORIGINALYEAR"] is set (SetMP4Item would remove it for nil)
+	if(NSString *originalYear = metadata.additionalMetadata[@"ORIGINALYEAR"]; originalYear.length > 0)
+		SetMP4Item(tag, "----:com.apple.iTunes:ORIGINALYEAR", originalYear);
 
 	// ReplayGain info
-	SetMP4ItemDoubleWithFormat(tag, "---:com.apple.iTunes:replaygain_reference_loudness", metadata.replayGainReferenceLoudness, @"%2.1f dB");
-	SetMP4ItemDoubleWithFormat(tag, "---:com.apple.iTunes:replaygain_track_gain", metadata.replayGainTrackGain, @"%2.2f dB");
-	SetMP4ItemDoubleWithFormat(tag, "---:com.apple.iTunes:replaygain_track_peak", metadata.replayGainTrackPeak, @"%1.8f dB");
-	SetMP4ItemDoubleWithFormat(tag, "---:com.apple.iTunes:replaygain_album_gain", metadata.replayGainAlbumGain, @"%2.2f dB");
-	SetMP4ItemDoubleWithFormat(tag, "---:com.apple.iTunes:replaygain_album_peak", metadata.replayGainAlbumPeak, @"%1.8f dB");
+	SetMP4ItemDoubleWithFormat(tag, "----:com.apple.iTunes:replaygain_reference_loudness", metadata.replayGainReferenceLoudness, @"%2.1f dB");
+	SetMP4ItemDoubleWithFormat(tag, "----:com.apple.iTunes:replaygain_track_gain", metadata.replayGainTrackGain, @"%2.2f dB");
+	SetMP4ItemDoubleWithFormat(tag, "----:com.apple.iTunes:replaygain_track_peak", metadata.replayGainTrackPeak, @"%1.8f dB");
+	SetMP4ItemDoubleWithFormat(tag, "----:com.apple.iTunes:replaygain_album_gain", metadata.replayGainAlbumGain, @"%2.2f dB");
+	SetMP4ItemDoubleWithFormat(tag, "----:com.apple.iTunes:replaygain_album_peak", metadata.replayGainAlbumPeak, @"%1.8f dB");
 
 	if(setAlbumArt) {
 		auto list = TagLib::MP4::CoverArtList();

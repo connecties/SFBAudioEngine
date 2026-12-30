@@ -257,6 +257,16 @@ using cg_image_source_unique_ptr = std::unique_ptr<CGImageSource, cf_type_ref_de
 		}
 	}
 
+	// Original release year (TDOR, or TORY from ID3v2.3), exposed as additionalMetadata["ORIGINALYEAR"]
+	frameList = tag->frameListMap()["TDOR"];
+	if(frameList.isEmpty())
+		frameList = tag->frameListMap()["TORY"];
+	if(!frameList.isEmpty()) {
+		NSMutableDictionary *additional = [NSMutableDictionary dictionaryWithDictionary:self.additionalMetadata ?: @{}];
+		additional[@"ORIGINALYEAR"] = [NSString stringWithUTF8String:frameList.front()->toString().toCString(true)];
+		self.additionalMetadata = additional;
+	}
+
 	// Extract album art if present
 	for(auto it : tag->frameListMap()["APIC"]) {
 		TagLib::ID3v2::AttachedPictureFrame *frame = dynamic_cast<TagLib::ID3v2::AttachedPictureFrame *>(it);
@@ -544,6 +554,15 @@ void sfb::setID3v2TagFromMetadata(SFBAudioMetadata *metadata, TagLib::ID3v2::Tag
 		relativeVolume->setIdentification(TagLib::String("album", TagLib::String::Latin1));
 		relativeVolume->setVolumeAdjustment(metadata.replayGainAlbumGain.floatValue, TagLib::ID3v2::RelativeVolumeFrame::MasterVolume);
 		tag->addFrame(relativeVolume);
+	}
+
+	// Original release year: only written when additionalMetadata["ORIGINALYEAR"] is set (existing frames are kept otherwise)
+	if(NSString *originalYear = metadata.additionalMetadata[@"ORIGINALYEAR"]; originalYear.length > 0) {
+		tag->removeFrames("TDOR");
+		tag->removeFrames("TORY");
+		auto frame = new TagLib::ID3v2::TextIdentificationFrame("TDOR", TagLib::String::UTF8);
+		frame->setText(TagLib::StringFromNSString(originalYear));
+		tag->addFrame(frame);
 	}
 
 	// Album art
